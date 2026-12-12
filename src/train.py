@@ -80,18 +80,55 @@ def save_checkpoint(run_dir: Path, model: Transformer, step: int) -> None:
     torch.save(payload, run_dir / "checkpoints" / f"step_{step:07d}.pt")
 
 
+def load_training_set(
+    model_name: str, train_config: TrainConfig, device: torch.device
+) -> tuple[Tensor, str]:
+    """Return a model's training examples and the name of the run they define."""
+    training = load_examples(data.DATA_DIR / f"train_{model_name}.npy", device)
+    if train_config.train_examples is None:
+        return training, f"model_{model_name}"
+    # The saved sample is already in random order, so a prefix is a random subset.
+    return (
+        training[: train_config.train_examples],
+        f"model_{model_name}_n{train_config.train_examples}",
+    )
+
+
+def record_checkpoint(
+    run_dir: Path, model: Transformer, step: int, eval_sets: tuple[Tensor, Tensor], started: float
+) -> float:
+    """Save the model and log its accuracy; return held-out accuracy."""
+    train_eval, heldout_eval = eval_sets
+    model.eval()
+    record = {
+        "step": step,
+        "train_accuracy": accuracy(model, train_eval),
+        "heldout_accuracy": accuracy(model, heldout_eval),
+        "seconds": round(time.time() - started, 1),
+    }
+    model.train()
+    save_checkpoint(run_dir, model, step)
+    with (run_dir / "metrics.jsonl").open("a") as metrics_file:
+        metrics_file.write(json.dumps(record) + "\n")
+    print(json.dumps(record), flush=True)
+    return record["heldout_accuracy"]
+
+
+def take_training_step(model: Transformer, optimizer: torch.optim.Optimizer, batch: Tensor) -> None:
+    logits = model(batch[:, : data.PROMPT_LENGTH])
+    loss = F.cross_entropy(logits, batch[:, data.ANSWER_COLUMN])
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    optimizer.step()
+
+
 def train(model_name: str, train_config: TrainConfig, model_config: ModelConfig) -> Path:
     """Train one model, writing checkpoints and metrics; return its run directory."""
     seed = data.MODEL_SEEDS[model_name]
     device = pick_device() if train_config.device == "auto" else torch.device(train_config.device)
-    training = load_examples(data.DATA_DIR / f"train_{model_name}.npy", device)
-    run_name = f"model_{model_name}"
-    if train_config.train_examples is not None:
-        # The saved sample is already in random order, so a prefix is a random subset.
-        training = training[: train_config.train_examples]
-        run_name += f"_n{train_config.train_examples}"
+    training, run_name = load_training_set(model_name, train_config, device)
     heldout = load_examples(data.DATA_DIR / "heldout.npy", device)
-    train_eval, heldout_eval = eval_sample(training), eval_sample(heldout)
+    eval_sets = (eval_sample(training), eval_sample(heldout))
 
     torch.manual_seed(seed)
     model = Transformer(model_config).to(device)
@@ -104,39 +141,20 @@ def train(model_name: str, train_config: TrainConfig, model_config: ModelConfig)
 
     run_dir = RUNS_DIR / run_name
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
-    metrics_path = run_dir / "metrics.jsonl"
-    metrics_path.write_text("")
+    (run_dir / "metrics.jsonl").write_text("")
 
     checkpoint_at, solved_streak, started = 0, 0, time.time()
     for step in range(train_config.max_steps + 1):
         if step == checkpoint_at:
-            model.eval()
-            record = {
-                "step": step,
-                "train_accuracy": accuracy(model, train_eval),
-                "heldout_accuracy": accuracy(model, heldout_eval),
-                "seconds": round(time.time() - started, 1),
-            }
-            model.train()
-            save_checkpoint(run_dir, model, step)
-            with metrics_path.open("a") as metrics_file:
-                metrics_file.write(json.dumps(record) + "\n")
-            print(json.dumps(record), flush=True)
+            heldout_accuracy = record_checkpoint(run_dir, model, step, eval_sets, started)
             checkpoint_at = next_checkpoint_step(step)
-            is_solved = record["heldout_accuracy"] >= SOLVED_ACCURACY
-            solved_streak = solved_streak + 1 if is_solved else 0
+            solved_streak = solved_streak + 1 if heldout_accuracy >= SOLVED_ACCURACY else 0
             if solved_streak >= SOLVED_CHECKPOINTS_BEFORE_STOP:
                 break
-
         batch_rows = torch.randint(
             len(training), (train_config.batch_size,), device=device, generator=batch_generator
         )
-        batch = training[batch_rows]
-        logits = model(batch[:, : data.PROMPT_LENGTH])
-        loss = F.cross_entropy(logits, batch[:, data.ANSWER_COLUMN])
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        optimizer.step()
+        take_training_step(model, optimizer, training[batch_rows])
 
     final = {
         "final_step": step,
