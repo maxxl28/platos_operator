@@ -155,7 +155,8 @@ def load_resume_state(run: Run, max_steps: int) -> None:
     state = torch.load(resume_path, map_location=next(run.model.parameters()).device)
     run.model.load_state_dict(state["model"])
     run.optimizer.load_state_dict(state["optimizer"])
-    run.batch_generator.set_state(state["batch_generator"])
+    # The generator lives on the CPU, whatever device the model was loaded onto.
+    run.batch_generator.set_state(state["batch_generator"].cpu())
     run.progress = Progress(**state["progress"])
     if run.progress.step >= max_steps:
         raise ValueError(

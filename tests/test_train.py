@@ -67,3 +67,12 @@ def test_resume_refuses_a_run_already_at_its_step_limit(tmp_path, monkeypatch) -
     train_module.train("a", config, model_config)
     with pytest.raises(ValueError, match="max_steps is 10"):
         train_module.train("a", config, model_config, resume=True)
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs the Apple GPU")
+def test_run_on_the_gpu_can_be_resumed(tmp_path, monkeypatch) -> None:
+    model_config = _tiny_setup(tmp_path, monkeypatch)
+    train_module.train("a", TrainConfig(batch_size=64, max_steps=10, device="mps"), model_config)
+    longer = TrainConfig(batch_size=64, max_steps=20, device="mps")
+    resumed = train_module.train("a", longer, model_config, resume=True)
+    assert json.loads((resumed / "final.json").read_text())["final_step"] == 20
