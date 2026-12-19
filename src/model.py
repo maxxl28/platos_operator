@@ -24,6 +24,18 @@ class ModelConfig:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class Patch:
+    """Overwrite the residual stream at one position, after `layer` blocks have run.
+
+    Layer 0 is the embeddings; layer `num_layers` is the output of the last block.
+    """
+
+    layer: int
+    position: int
+    states: Tensor
+
+
 class Block(nn.Module):
     """One layer: causal self-attention then an MLP, each added to the residual stream."""
 
@@ -67,10 +79,24 @@ class Transformer(nn.Module):
         self.final_norm = nn.LayerNorm(config.width)
         self.unembedding = nn.Linear(config.width, config.vocab_size)
 
-    def forward(self, tokens: Tensor) -> Tensor:
-        """Return answer logits, shape (batch, vocab_size), read at the last position."""
+    def _residuals(self, tokens: Tensor, patch: Patch | None) -> list[Tensor]:
+        """The residual stream after 0, 1, ... num_layers blocks, with any patch applied."""
         positions = torch.arange(tokens.shape[1], device=tokens.device)
         residual = self.token_embedding(tokens) + self.position_embedding(positions)
-        for block in self.blocks:
-            residual = block(residual)
-        return self.unembedding(self.final_norm(residual[:, -1]))
+        residuals = []
+        for layer in range(len(self.blocks) + 1):
+            if patch is not None and patch.layer == layer:
+                residual = residual.clone()
+                residual[:, patch.position] = patch.states
+            residuals.append(residual)
+            if layer < len(self.blocks):
+                residual = self.blocks[layer](residual)
+        return residuals
+
+    def forward(self, tokens: Tensor, patch: Patch | None = None) -> Tensor:
+        """Return answer logits, shape (batch, vocab_size), read at the last position."""
+        return self.unembedding(self.final_norm(self._residuals(tokens, patch)[-1][:, -1]))
+
+    def states_at(self, tokens: Tensor, position: int) -> Tensor:
+        """Hidden states at one position, shape (num_layers + 1, batch, width)."""
+        return torch.stack([residual[:, position] for residual in self._residuals(tokens, None)])

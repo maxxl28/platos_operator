@@ -1,0 +1,77 @@
+import numpy as np
+import torch
+
+from src import data, swap, vocab
+from src.model import ModelConfig, Patch, Transformer
+from src.rotation import fit_alignment, with_random_rotation
+
+
+def _random_rotation(width: int) -> torch.Tensor:
+    rotation, _ = torch.linalg.qr(torch.randn(width, width, dtype=torch.float64))
+    return rotation
+
+
+def test_fit_recovers_a_known_rotation_shift_and_scale() -> None:
+    torch.manual_seed(0)
+    source = torch.randn(200, 16, dtype=torch.float64) + 3.0
+    rotation = _random_rotation(16)
+    target = 5.0 + 2.5 * (source - source.mean(dim=0)) @ rotation
+    alignment = fit_alignment(source, target)
+    assert torch.allclose(alignment.rotation, rotation, atol=1e-8)
+    assert abs(alignment.scale - 2.5) < 1e-8
+    assert torch.allclose(alignment(source), target, atol=1e-8)
+
+
+def test_random_rotation_is_a_rotation_but_not_the_fitted_one() -> None:
+    torch.manual_seed(0)
+    alignment = fit_alignment(torch.randn(50, 8), torch.randn(50, 8))
+    control = with_random_rotation(alignment, seed=0)
+    identity = torch.eye(8, dtype=torch.float64)
+    assert torch.allclose(control.rotation @ control.rotation.T, identity, atol=1e-8)
+    assert not torch.allclose(control.rotation, alignment.rotation, atol=1e-3)
+
+
+def test_patching_a_models_own_state_changes_nothing() -> None:
+    torch.manual_seed(0)
+    model = Transformer(ModelConfig()).eval()
+    tokens = torch.tensor([vocab.encode("NOT 193 AND 111 ="), vocab.encode("ID 0 OR 255 =")])
+    states = model.states_at(tokens, position=1)
+    assert states.shape == (5, 2, 128)
+    for layer in range(5):
+        patched = model(tokens, Patch(layer, 1, states[layer]))
+        assert torch.allclose(patched, model(tokens), atol=1e-5)
+
+
+def test_patching_the_embedding_equals_changing_the_token() -> None:
+    torch.manual_seed(0)
+    model = Transformer(ModelConfig()).eval()
+    base = torch.tensor([vocab.encode("NOT 193 AND 111 =")])
+    source = torch.tensor([vocab.encode("NOT 7 AND 111 =")])
+    patch = Patch(0, 1, model.states_at(source, position=1)[0])
+    assert torch.allclose(model(base, patch), model(source), atol=1e-5)
+    assert not torch.allclose(model(base), model(source), atol=1e-5)
+
+
+def test_number_splits_are_disjoint_and_cover_every_number() -> None:
+    parts = swap.split_numbers()
+    assert {name: len(part) for name, part in parts.items()} == swap.NUMBER_SPLIT
+    assert sorted(np.concatenate(list(parts.values())).tolist()) == list(range(256))
+
+
+def test_pairs_differ_only_in_the_varied_token() -> None:
+    _, heldout = data.split_heldout(data.all_examples())
+    numbers = swap.split_numbers()["test"]
+    for vary, column in swap.VARIED_COLUMN.items():
+        pairs = swap.make_pairs(heldout, numbers, vary)
+        differs = pairs.source[:, :4] != pairs.base[:, :4]
+        assert len(pairs) > 500
+        assert differs[:, column].all() and differs.sum() == len(pairs)
+        assert np.isin(pairs.source[:, 1].numpy(), numbers).all()
+    assert (pairs.source[:, 0] == swap.NOT_TOKEN).all()
+
+
+def test_operator_fit_never_sees_not() -> None:
+    numbers = swap.split_numbers()["fit"]
+    assert len(swap.fit_openings(numbers, "number")) == 800
+    openings = swap.fit_openings(numbers, "operator")
+    assert len(openings) == 600 and (openings[:, 0] != swap.NOT_TOKEN).all()
