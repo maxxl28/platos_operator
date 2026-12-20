@@ -22,6 +22,19 @@ def test_fit_recovers_a_known_rotation_shift_and_scale() -> None:
     assert torch.allclose(alignment(source), target, atol=1e-8)
 
 
+def test_fit_works_between_different_widths() -> None:
+    torch.manual_seed(0)
+    source = torch.randn(200, 8, dtype=torch.float64)
+    rotation = _random_rotation(16)[:8]
+    target = 1.0 + 0.5 * (source - source.mean(dim=0)) @ rotation
+    alignment = fit_alignment(source, target)
+    assert alignment.rotation.shape == (8, 16)
+    assert torch.allclose(alignment(source), target, atol=1e-8)
+    narrowing = fit_alignment(target, source)
+    assert torch.allclose(narrowing(target), source, atol=1e-8)
+    assert with_random_rotation(narrowing, seed=0).rotation.shape == (16, 8)
+
+
 def test_random_rotation_is_a_rotation_but_not_the_fitted_one() -> None:
     torch.manual_seed(0)
     alignment = fit_alignment(torch.randn(50, 8), torch.randn(50, 8))

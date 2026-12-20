@@ -261,6 +261,8 @@ def main() -> None:
     parser.add_argument("--device", default=TrainConfig.device, choices=("auto", "cpu", "mps"))
     parser.add_argument("--label", default="", help="suffix for the run directory name")
     parser.add_argument("--resume", action="store_true", help="continue an existing run")
+    parser.add_argument("--num-layers", type=int, default=ModelConfig.num_layers)
+    parser.add_argument("--width", type=int, default=ModelConfig.width)
     args = parser.parse_args()
     train_config = TrainConfig(
         max_steps=args.max_steps,
@@ -268,7 +270,8 @@ def main() -> None:
         device=args.device,
         label=args.label,
     )
-    train(args.model, train_config, ModelConfig(), resume=args.resume)
+    model_config = ModelConfig(num_layers=args.num_layers, width=args.width)
+    train(args.model, train_config, model_config, resume=args.resume)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,7 @@ NOT_TOKEN = vocab.TOKEN_IDS["NOT"]
 RESULTS_DIR = RUNS_DIR / "swaps"
 
 Models = tuple[Transformer, Transformer]
+LayerPair = tuple[int, int]
 
 
 @dataclass(frozen=True)
@@ -117,10 +118,17 @@ def keep_known(pairs: Pairs, models: Models) -> Pairs:
 
 
 @torch.no_grad()
-def fit_alignments(models: Models, openings: Tensor) -> list[Alignment]:
-    """One alignment per layer, from the source model's states to the target model's."""
+def fit_alignments(models: Models, openings: Tensor) -> dict[LayerPair, Alignment]:
+    """One alignment for every (source layer, target layer) pair.
+
+    Models of different depths have no matching layer numbers, so every pair is tried.
+    """
     source_states, target_states = (model.states_at(openings, SWAP_POSITION) for model in models)
-    return [fit_alignment(*states) for states in zip(source_states, target_states, strict=True)]
+    return {
+        (source_layer, target_layer): fit_alignment(source, target)
+        for source_layer, source in enumerate(source_states)
+        for target_layer, target in enumerate(target_states)
+    }
 
 
 def hit_rate(model: Transformer, pairs: Pairs, patch: Patch | None) -> float:
@@ -130,25 +138,31 @@ def hit_rate(model: Transformer, pairs: Pairs, patch: Patch | None) -> float:
 
 
 @torch.no_grad()
-def swap_results(models: Models, alignments: list[Alignment], pairs: Pairs) -> list[dict]:
-    """For each layer: the swap's hit rate, and the controls it should be compared with."""
+def swap_results(
+    models: Models, alignments: dict[LayerPair, Alignment], pairs: Pairs
+) -> list[dict]:
+    """For each layer pair: the swap's hit rate, and the controls to compare it with."""
     source_model, target_model = models
     source_states = source_model.states_at(prompts(pairs.source), SWAP_POSITION)
     own_states = target_model.states_at(prompts(pairs.source), SWAP_POSITION)
     no_swap = hit_rate(target_model, pairs, None)
+    self_swap = [
+        hit_rate(target_model, pairs, Patch(layer, SWAP_POSITION, states))
+        for layer, states in enumerate(own_states)
+    ]
     results = []
-    for layer, alignment in enumerate(alignments):
+    for (source_layer, target_layer), alignment in alignments.items():
         shuffled = with_random_rotation(alignment, RANDOM_ROTATION_SEED)
-        candidates = {
-            "transfer": alignment(source_states[layer]),
-            "self_swap": own_states[layer],
-            "random_rotation": shuffled(source_states[layer]),
-        }
         row = {
-            name: hit_rate(target_model, pairs, Patch(layer, SWAP_POSITION, states))
-            for name, states in candidates.items()
+            name: hit_rate(
+                target_model,
+                pairs,
+                Patch(target_layer, SWAP_POSITION, mapping(source_states[source_layer])),
+            )
+            for name, mapping in (("transfer", alignment), ("random_rotation", shuffled))
         }
-        results.append({"layer": layer, **row, "no_swap": no_swap})
+        layers = {"source_layer": source_layer, "target_layer": target_layer}
+        results.append({**layers, **row, "self_swap": self_swap[target_layer], "no_swap": no_swap})
     return results
 
 
@@ -162,9 +176,9 @@ def run_swap(source_run: str, target_run: str, vary: str) -> dict:
     for split in ("validation", "test"):
         pairs = keep_known(make_pairs(heldout, numbers[split], vary), models)
         report[split] = {"pairs": len(pairs), "layers": swap_results(models, alignments, pairs)}
-    best = max(report["validation"]["layers"], key=lambda row: row["transfer"])["layer"]
-    report["chosen_layer"] = best
-    report["test_at_chosen_layer"] = report["test"]["layers"][best]
+    validation_rows = report["validation"]["layers"]
+    best = max(range(len(validation_rows)), key=lambda index: validation_rows[index]["transfer"])
+    report["test_at_chosen_layers"] = report["test"]["layers"][best]
     return report
 
 
