@@ -9,7 +9,12 @@ into the target model's space and pasted into the target model while it reads a
 and the rotation is fit without ever seeing NOT. For the operator the state can be
 swapped at the number (--vary operator) or at the operator token itself
 (--vary operator_token). Only four states exist at the operator token, too few to
-fit a rotation, so that swap borrows the rotation fit at the number. The swap works
+fit a rotation, so that swap borrows the rotation fit at the number.
+
+The binary operator is swapped at its own token, where thousands of states exist
+because the token has two tokens before it: with every operator in the fit
+(--vary binary), or with XOR never shown to the fit and always in the source
+prompt (--vary binary_unseen). The swap works
 if the target model then gives the source prompt's answer.
 
 Every prompt scored here comes from the held-out pool no model trained on. The
@@ -34,12 +39,35 @@ from src.train import RUNS_DIR, SOLVED_ACCURACY
 NUMBER_SPLIT = {"fit": 200, "validation": 28, "test": 28}
 SPLIT_SEED = 0
 RANDOM_ROTATION_SEED = 0
-FIT_POSITION = data.FIRST_NUMBER_COLUMN
 OPERATOR_COLUMN = 0
-VARIED_COLUMN = {"number": 1, "operator": OPERATOR_COLUMN, "operator_token": OPERATOR_COLUMN}
-SWAP_POSITION = {"number": 1, "operator": 1, "operator_token": OPERATOR_COLUMN}
+NUMBER_COLUMN = data.FIRST_NUMBER_COLUMN
+BINARY_COLUMN = 2
 PROMPT_COLUMNS = 4
 NOT_TOKEN = vocab.TOKEN_IDS["NOT"]
+XOR_TOKEN = vocab.TOKEN_IDS["XOR"]
+
+
+@dataclass(frozen=True)
+class SwapKind:
+    """One kind of swap: which token differs, and where states are fit and pasted.
+
+    `unseen_token`, if set, is never shown to the rotation fit and is always the
+    varied token of the source prompt.
+    """
+
+    varied_column: int
+    swap_position: int
+    fit_position: int
+    unseen_token: int | None = None
+
+
+KINDS = {
+    "number": SwapKind(NUMBER_COLUMN, NUMBER_COLUMN, NUMBER_COLUMN),
+    "operator": SwapKind(OPERATOR_COLUMN, NUMBER_COLUMN, NUMBER_COLUMN, NOT_TOKEN),
+    "operator_token": SwapKind(OPERATOR_COLUMN, OPERATOR_COLUMN, NUMBER_COLUMN, NOT_TOKEN),
+    "binary": SwapKind(BINARY_COLUMN, BINARY_COLUMN, BINARY_COLUMN),
+    "binary_unseen": SwapKind(BINARY_COLUMN, BINARY_COLUMN, BINARY_COLUMN, XOR_TOKEN),
+}
 RESULTS_DIR = RUNS_DIR / "swaps"
 
 Models = tuple[Transformer, Transformer]
@@ -83,19 +111,20 @@ def load_solved_model(run_name: str) -> Transformer:
     return model.eval()
 
 
-def fit_openings(numbers: np.ndarray, vary: str) -> Tensor:
-    """Every `u x` opening over the given numbers; without NOT for the operator swap."""
+def fit_openings(numbers: np.ndarray, kind: SwapKind) -> Tensor:
+    """Every opening up to the fit position over the given numbers, without the unseen token."""
     unary = np.arange(len(vocab.UNARY_OPS)) + vocab.UNARY_BASE
-    if VARIED_COLUMN[vary] == OPERATOR_COLUMN:
-        unary = unary[unary != NOT_TOKEN]
-    grid = np.stack(np.meshgrid(unary, numbers, indexing="ij"), axis=-1).reshape(-1, 2)
-    return torch.from_numpy(grid.astype(np.int64))
+    binary = np.arange(len(vocab.BINARY_OPS)) + vocab.BINARY_BASE
+    grid = np.stack(np.meshgrid(unary, numbers, binary, indexing="ij"), axis=-1)
+    openings = np.unique(grid.reshape(-1, 3)[:, : kind.fit_position + 1], axis=0)
+    seen = openings[:, kind.varied_column] != kind.unseen_token
+    return torch.from_numpy(openings[seen].astype(np.int64))
 
 
-def make_pairs(heldout: np.ndarray, numbers: np.ndarray, vary: str) -> Pairs:
+def make_pairs(heldout: np.ndarray, numbers: np.ndarray, kind: SwapKind) -> Pairs:
     """Pair held-out rows that differ only in the varied token."""
     rows = heldout[np.isin(heldout[:, data.FIRST_NUMBER_COLUMN], numbers)].astype(np.int64)
-    fixed = [column for column in range(PROMPT_COLUMNS) if column != VARIED_COLUMN[vary]]
+    fixed = [column for column in range(PROMPT_COLUMNS) if column != kind.varied_column]
     keys = rows[:, fixed] @ (vocab.VOCAB_SIZE ** np.arange(len(fixed)))
     order = np.argsort(keys, kind="stable")
     rows, keys = rows[order], keys[order]
@@ -104,8 +133,8 @@ def make_pairs(heldout: np.ndarray, numbers: np.ndarray, vary: str) -> Pairs:
     # Each row is paired with the next row of its group, wrapping round at the end.
     partner = group_start + (np.arange(len(rows)) - group_start + 1) % group_size
     keep = group_size > 1
-    if VARIED_COLUMN[vary] == OPERATOR_COLUMN:
-        keep &= rows[:, OPERATOR_COLUMN] == NOT_TOKEN
+    if kind.unseen_token is not None:
+        keep &= rows[:, kind.varied_column] == kind.unseen_token
     return Pairs(torch.from_numpy(rows[keep]), torch.from_numpy(rows[partner[keep]]))
 
 
@@ -129,7 +158,9 @@ def fit_alignments(models: Models, openings: Tensor) -> Alignments:
 
     Models of different depths have no matching layer numbers, so every pair is tried.
     """
-    source_states, target_states = (model.states_at(openings, FIT_POSITION) for model in models)
+    source_states, target_states = (
+        model.states_at(openings, openings.shape[1] - 1) for model in models
+    )
     return {
         (source_layer, target_layer): fit_alignment(source, target)
         for source_layer, source in enumerate(source_states)
@@ -202,14 +233,14 @@ def run_swap(source_run: str, target_run: str, vary: str) -> dict:
     """Fit on the fit numbers, choose layers on validation, report them on test."""
     models = (load_solved_model(source_run), load_solved_model(target_run))
     heldout = np.load(data.DATA_DIR / "heldout.npy")
-    numbers, position = split_numbers(), SWAP_POSITION[vary]
-    variants = {"transfer": fit_alignments(models, fit_openings(numbers["fit"], vary))}
-    if position != FIT_POSITION:
+    numbers, kind = split_numbers(), KINDS[vary]
+    variants = {"transfer": fit_alignments(models, fit_openings(numbers["fit"], kind))}
+    if kind.swap_position != kind.fit_position:
         variants["transfer_operator_means"] = with_operator_means(variants["transfer"], models)
     report: dict = {"source": source_run, "target": target_run, "vary": vary}
     for split in ("validation", "test"):
-        pairs = keep_known(make_pairs(heldout, numbers[split], vary), models)
-        layers = swap_results(models, variants, pairs, position)
+        pairs = keep_known(make_pairs(heldout, numbers[split], kind), models)
+        layers = swap_results(models, variants, pairs, kind.swap_position)
         report[split] = {"pairs": len(pairs), "layers": layers}
     report["test_at_chosen_layers"] = {
         name: report["test"]["layers"][best_row(report["validation"]["layers"], name)]
@@ -227,7 +258,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="run directory name, e.g. model_a")
     parser.add_argument("--target", required=True)
-    parser.add_argument("--vary", required=True, choices=sorted(VARIED_COLUMN))
+    parser.add_argument("--vary", required=True, choices=sorted(KINDS))
     args = parser.parse_args()
     report = run_swap(args.source, args.target, args.vary)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)

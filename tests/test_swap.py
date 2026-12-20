@@ -74,27 +74,33 @@ def test_number_splits_are_disjoint_and_cover_every_number() -> None:
 def test_pairs_differ_only_in_the_varied_token() -> None:
     _, heldout = data.split_heldout(data.all_examples())
     numbers = swap.split_numbers()["test"]
-    for vary, column in swap.VARIED_COLUMN.items():
-        pairs = swap.make_pairs(heldout, numbers, vary)
+    for kind in swap.KINDS.values():
+        pairs = swap.make_pairs(heldout, numbers, kind)
         differs = pairs.source[:, :4] != pairs.base[:, :4]
         assert len(pairs) > 500
-        assert differs[:, column].all() and differs.sum() == len(pairs)
+        assert differs[:, kind.varied_column].all() and differs.sum() == len(pairs)
         assert np.isin(pairs.source[:, 1].numpy(), numbers).all()
-        if column == swap.OPERATOR_COLUMN:
-            assert (pairs.source[:, 0] == swap.NOT_TOKEN).all()
+        if kind.unseen_token is not None:
+            assert (pairs.source[:, kind.varied_column] == kind.unseen_token).all()
 
 
-def test_operator_fit_never_sees_not() -> None:
+def test_fit_openings_never_contain_the_unseen_token() -> None:
     numbers = swap.split_numbers()["fit"]
-    assert len(swap.fit_openings(numbers, "number")) == 800
-    openings = swap.fit_openings(numbers, "operator")
-    assert len(openings) == 600 and (openings[:, 0] != swap.NOT_TOKEN).all()
+    expected = {"number": 800, "operator": 600, "binary": 2400, "binary_unseen": 1600}
+    for name, count in expected.items():
+        kind = swap.KINDS[name]
+        openings = swap.fit_openings(numbers, kind)
+        assert openings.shape == (count, kind.fit_position + 1)
+        assert len(np.unique(openings.numpy(), axis=0)) == count
+        assert not (openings == (kind.unseen_token or -1)).any()
 
 
 def test_operator_means_keep_the_rotation_and_never_use_not() -> None:
     torch.manual_seed(0)
     models = (Transformer(ModelConfig()).eval(), Transformer(ModelConfig()).eval())
-    fitted = swap.fit_alignments(models, swap.fit_openings(np.arange(40), "operator_token"))
+    fitted = swap.fit_alignments(
+        models, swap.fit_openings(np.arange(40), swap.KINDS["operator_token"])
+    )
     moved = swap.with_operator_means(fitted, models)
     others = torch.tensor([[256], [258], [259]])
     expected = models[1].states_at(others, 0).double().mean(dim=1)
