@@ -4,6 +4,10 @@
 One shared held-out pool is set aside that no model trains on; each model then
 draws its own training sample from the rest.
 
+A second layout, "xu", writes the same examples as `x u b y =` (number first, then
+the unary op). There the unary op has a token before it, so its hidden state takes
+many different values and a rotation can be fit at its position.
+
 Run as a script to write the datasets to disk:
     .venv/bin/python -m src.data
 """
@@ -26,6 +30,9 @@ HELDOUT_SEED = 0
 MODEL_SEEDS: dict[str, int] = {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5, "f": 6}
 
 DATA_DIR = Path("data")
+DEFAULT_LAYOUT = "ux"
+# For each layout: the column of the unary operator and of the first number.
+LAYOUTS: dict[str, tuple[int, int]] = {"ux": (0, 1), "xu": (1, 0)}
 
 Rows = NDArray[np.int16]
 
@@ -54,6 +61,18 @@ def all_examples() -> Rows:
     return np.stack(columns, axis=1).astype(np.int16)
 
 
+def in_layout(examples: Rows, layout: str) -> Rows:
+    """Reorder rows of [u, x, ...] so the operator and number sit where the layout puts them."""
+    operator_column, number_column = LAYOUTS[layout]
+    reordered = examples.copy()
+    reordered[:, operator_column], reordered[:, number_column] = examples[:, 0], examples[:, 1]
+    return reordered
+
+
+def layout_dir(layout: str) -> Path:
+    return DATA_DIR if layout == DEFAULT_LAYOUT else DATA_DIR / layout
+
+
 def split_heldout(examples: Rows) -> tuple[Rows, Rows]:
     """Split into (training pool, held-out pool). The split is the same every call."""
     order = np.random.default_rng(HELDOUT_SEED).permutation(len(examples))
@@ -68,10 +87,13 @@ def sample_training(pool: Rows, seed: int) -> Rows:
     return pool[chosen]
 
 
-def write_datasets(data_dir: Path = DATA_DIR) -> dict[str, int]:
-    """Write the held-out pool and each model's training sample; return row counts."""
+def write_datasets(data_dir: Path = DATA_DIR, layout: str = DEFAULT_LAYOUT) -> dict[str, int]:
+    """Write the held-out pool and each model's training sample; return row counts.
+
+    Every layout gets the same examples in the same split; only the token order differs.
+    """
     data_dir.mkdir(parents=True, exist_ok=True)
-    pool, heldout = split_heldout(all_examples())
+    pool, heldout = (in_layout(rows, layout) for rows in split_heldout(all_examples()))
     np.save(data_dir / "heldout.npy", heldout)
     counts = {"heldout": len(heldout), "training_pool": len(pool)}
     for name, seed in MODEL_SEEDS.items():
@@ -83,4 +105,5 @@ def write_datasets(data_dir: Path = DATA_DIR) -> dict[str, int]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(write_datasets(), indent=2))
+    for layout_name in LAYOUTS:
+        print(layout_name, json.dumps(write_datasets(layout_dir(layout_name), layout_name)))

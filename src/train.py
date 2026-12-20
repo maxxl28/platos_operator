@@ -43,6 +43,7 @@ class TrainConfig:
     train_examples: int | None = None
     device: str = "auto"
     label: str = ""
+    layout: str = data.DEFAULT_LAYOUT
 
 
 @dataclass
@@ -110,8 +111,11 @@ def load_training_set(
     model_name: str, train_config: TrainConfig, device: torch.device
 ) -> tuple[Tensor, str]:
     """Return a model's training examples and the name of the run they define."""
-    training = load_examples(data.DATA_DIR / f"train_{model_name}.npy", device)
+    data_dir = data.layout_dir(train_config.layout)
+    training = load_examples(data_dir / f"train_{model_name}.npy", device)
     run_name = f"model_{model_name}"
+    if train_config.layout != data.DEFAULT_LAYOUT:
+        run_name += f"_{train_config.layout}"
     if train_config.train_examples is not None:
         # The saved sample is already in random order, so a prefix is a random subset.
         training = training[: train_config.train_examples]
@@ -229,7 +233,7 @@ def train(
     """Train one model, writing checkpoints and metrics; return its run directory."""
     device = resolve_device(train_config)
     training, run_name = load_training_set(model_name, train_config, device)
-    heldout = load_examples(data.DATA_DIR / "heldout.npy", device)
+    heldout = load_examples(data.layout_dir(train_config.layout) / "heldout.npy", device)
     run_dir = RUNS_DIR / run_name
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
     run = start_run(run_dir, data.MODEL_SEEDS[model_name], train_config, model_config)
@@ -263,12 +267,14 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true", help="continue an existing run")
     parser.add_argument("--num-layers", type=int, default=ModelConfig.num_layers)
     parser.add_argument("--width", type=int, default=ModelConfig.width)
+    parser.add_argument("--layout", default=data.DEFAULT_LAYOUT, choices=sorted(data.LAYOUTS))
     args = parser.parse_args()
     train_config = TrainConfig(
         max_steps=args.max_steps,
         train_examples=args.train_examples,
         device=args.device,
         label=args.label,
+        layout=args.layout,
     )
     model_config = ModelConfig(num_layers=args.num_layers, width=args.width)
     train(args.model, train_config, model_config, resume=args.resume)

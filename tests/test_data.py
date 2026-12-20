@@ -55,3 +55,12 @@ def test_model_returns_one_logit_per_token() -> None:
     model = Transformer(ModelConfig())
     prompts = torch.tensor([vocab.encode("NOT 193 AND 111 ="), vocab.encode("ID 0 OR 255 =")])
     assert model(prompts).shape == (2, vocab.VOCAB_SIZE)
+
+
+def test_number_first_layout_only_reorders_the_opening() -> None:
+    examples = data.all_examples()
+    reordered = data.in_layout(examples, "xu")
+    assert (reordered[:, [1, 0]] == examples[:, :2]).all()
+    assert (reordered[:, 2:] == examples[:, 2:]).all()
+    assert (data.in_layout(examples, "ux") == examples).all()
+    assert vocab.decode(reordered[0, :5].tolist()) == "0 ID AND 0 ="
