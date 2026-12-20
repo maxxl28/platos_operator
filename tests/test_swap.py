@@ -80,7 +80,8 @@ def test_pairs_differ_only_in_the_varied_token() -> None:
         assert len(pairs) > 500
         assert differs[:, column].all() and differs.sum() == len(pairs)
         assert np.isin(pairs.source[:, 1].numpy(), numbers).all()
-    assert (pairs.source[:, 0] == swap.NOT_TOKEN).all()
+        if column == swap.OPERATOR_COLUMN:
+            assert (pairs.source[:, 0] == swap.NOT_TOKEN).all()
 
 
 def test_operator_fit_never_sees_not() -> None:
@@ -88,3 +89,15 @@ def test_operator_fit_never_sees_not() -> None:
     assert len(swap.fit_openings(numbers, "number")) == 800
     openings = swap.fit_openings(numbers, "operator")
     assert len(openings) == 600 and (openings[:, 0] != swap.NOT_TOKEN).all()
+
+
+def test_operator_means_keep_the_rotation_and_never_use_not() -> None:
+    torch.manual_seed(0)
+    models = (Transformer(ModelConfig()).eval(), Transformer(ModelConfig()).eval())
+    fitted = swap.fit_alignments(models, swap.fit_openings(np.arange(40), "operator_token"))
+    moved = swap.with_operator_means(fitted, models)
+    others = torch.tensor([[256], [258], [259]])
+    expected = models[1].states_at(others, 0).double().mean(dim=1)
+    for layers, alignment in moved.items():
+        assert torch.equal(alignment.rotation, fitted[layers].rotation)
+        assert torch.allclose(alignment.target_mean, expected[layers[1]])

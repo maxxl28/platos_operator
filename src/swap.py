@@ -5,8 +5,11 @@
 The source model reads a "source" prompt; its state at the first number is rotated
 into the target model's space and pasted into the target model while it reads a
 "base" prompt. The two prompts differ in one token only: the first number
-(--vary number) or the unary operator (--vary operator, where the source prompt
-always says NOT and the rotation is fit without ever seeing NOT). The swap works
+(--vary number) or the unary operator, where the source prompt always says NOT
+and the rotation is fit without ever seeing NOT. For the operator the state can be
+swapped at the number (--vary operator) or at the operator token itself
+(--vary operator_token). Only four states exist at the operator token, too few to
+fit a rotation, so that swap borrows the rotation fit at the number. The swap works
 if the target model then gives the source prompt's answer.
 
 Every prompt scored here comes from the held-out pool no model trained on. The
@@ -16,7 +19,7 @@ result is reported on a third.
 
 import argparse
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -31,14 +34,17 @@ from src.train import RUNS_DIR, SOLVED_ACCURACY
 NUMBER_SPLIT = {"fit": 200, "validation": 28, "test": 28}
 SPLIT_SEED = 0
 RANDOM_ROTATION_SEED = 0
-SWAP_POSITION = data.FIRST_NUMBER_COLUMN
-VARIED_COLUMN = {"number": 1, "operator": 0}
+FIT_POSITION = data.FIRST_NUMBER_COLUMN
+OPERATOR_COLUMN = 0
+VARIED_COLUMN = {"number": 1, "operator": OPERATOR_COLUMN, "operator_token": OPERATOR_COLUMN}
+SWAP_POSITION = {"number": 1, "operator": 1, "operator_token": OPERATOR_COLUMN}
 PROMPT_COLUMNS = 4
 NOT_TOKEN = vocab.TOKEN_IDS["NOT"]
 RESULTS_DIR = RUNS_DIR / "swaps"
 
 Models = tuple[Transformer, Transformer]
 LayerPair = tuple[int, int]
+Alignments = dict[LayerPair, Alignment]
 
 
 @dataclass(frozen=True)
@@ -80,7 +86,7 @@ def load_solved_model(run_name: str) -> Transformer:
 def fit_openings(numbers: np.ndarray, vary: str) -> Tensor:
     """Every `u x` opening over the given numbers; without NOT for the operator swap."""
     unary = np.arange(len(vocab.UNARY_OPS)) + vocab.UNARY_BASE
-    if vary == "operator":
+    if VARIED_COLUMN[vary] == OPERATOR_COLUMN:
         unary = unary[unary != NOT_TOKEN]
     grid = np.stack(np.meshgrid(unary, numbers, indexing="ij"), axis=-1).reshape(-1, 2)
     return torch.from_numpy(grid.astype(np.int64))
@@ -98,8 +104,8 @@ def make_pairs(heldout: np.ndarray, numbers: np.ndarray, vary: str) -> Pairs:
     # Each row is paired with the next row of its group, wrapping round at the end.
     partner = group_start + (np.arange(len(rows)) - group_start + 1) % group_size
     keep = group_size > 1
-    if vary == "operator":
-        keep &= rows[:, 0] == NOT_TOKEN
+    if VARIED_COLUMN[vary] == OPERATOR_COLUMN:
+        keep &= rows[:, OPERATOR_COLUMN] == NOT_TOKEN
     return Pairs(torch.from_numpy(rows[keep]), torch.from_numpy(rows[partner[keep]]))
 
 
@@ -118,16 +124,38 @@ def keep_known(pairs: Pairs, models: Models) -> Pairs:
 
 
 @torch.no_grad()
-def fit_alignments(models: Models, openings: Tensor) -> dict[LayerPair, Alignment]:
+def fit_alignments(models: Models, openings: Tensor) -> Alignments:
     """One alignment for every (source layer, target layer) pair.
 
     Models of different depths have no matching layer numbers, so every pair is tried.
     """
-    source_states, target_states = (model.states_at(openings, SWAP_POSITION) for model in models)
+    source_states, target_states = (model.states_at(openings, FIT_POSITION) for model in models)
     return {
         (source_layer, target_layer): fit_alignment(source, target)
         for source_layer, source in enumerate(source_states)
         for target_layer, target in enumerate(target_states)
+    }
+
+
+@torch.no_grad()
+def with_operator_means(alignments: Alignments, models: Models) -> Alignments:
+    """The same rotations and scales, centred on each model's operator-token states.
+
+    States at the operator token sit around a different average from states at the
+    number. The averages here are taken over the operators other than NOT.
+    """
+    unary = torch.arange(len(vocab.UNARY_OPS)) + vocab.UNARY_BASE
+    operators = unary[unary != NOT_TOKEN].unsqueeze(1)
+    source_means, target_means = (
+        model.states_at(operators, OPERATOR_COLUMN).double().mean(dim=1) for model in models
+    )
+    return {
+        (source_layer, target_layer): replace(
+            alignment,
+            source_mean=source_means[source_layer],
+            target_mean=target_means[target_layer],
+        )
+        for (source_layer, target_layer), alignment in alignments.items()
     }
 
 
@@ -139,47 +167,60 @@ def hit_rate(model: Transformer, pairs: Pairs, patch: Patch | None) -> float:
 
 @torch.no_grad()
 def swap_results(
-    models: Models, alignments: dict[LayerPair, Alignment], pairs: Pairs
+    models: Models, variants: dict[str, Alignments], pairs: Pairs, position: int
 ) -> list[dict]:
-    """For each layer pair: the swap's hit rate, and the controls to compare it with."""
+    """For each layer pair: each variant's hit rate, and the controls to compare it with."""
     source_model, target_model = models
-    source_states = source_model.states_at(prompts(pairs.source), SWAP_POSITION)
-    own_states = target_model.states_at(prompts(pairs.source), SWAP_POSITION)
+    source_states = source_model.states_at(prompts(pairs.source), position)
+    own_states = target_model.states_at(prompts(pairs.source), position)
     no_swap = hit_rate(target_model, pairs, None)
     self_swap = [
-        hit_rate(target_model, pairs, Patch(layer, SWAP_POSITION, states))
+        hit_rate(target_model, pairs, Patch(layer, position, states))
         for layer, states in enumerate(own_states)
     ]
     results = []
-    for (source_layer, target_layer), alignment in alignments.items():
-        shuffled = with_random_rotation(alignment, RANDOM_ROTATION_SEED)
+    for source_layer, target_layer in variants["transfer"]:
+        layers = (source_layer, target_layer)
+        mappings = {name: alignments[layers] for name, alignments in variants.items()}
+        mappings["random_rotation"] = with_random_rotation(
+            mappings["transfer"], RANDOM_ROTATION_SEED
+        )
         row = {
             name: hit_rate(
                 target_model,
                 pairs,
-                Patch(target_layer, SWAP_POSITION, mapping(source_states[source_layer])),
+                Patch(target_layer, position, mapping(source_states[source_layer])),
             )
-            for name, mapping in (("transfer", alignment), ("random_rotation", shuffled))
+            for name, mapping in mappings.items()
         }
-        layers = {"source_layer": source_layer, "target_layer": target_layer}
-        results.append({**layers, **row, "self_swap": self_swap[target_layer], "no_swap": no_swap})
+        row |= {"self_swap": self_swap[target_layer], "no_swap": no_swap}
+        results.append({"source_layer": source_layer, "target_layer": target_layer, **row})
     return results
 
 
 def run_swap(source_run: str, target_run: str, vary: str) -> dict:
-    """Fit on the fit numbers, choose a layer on validation, report it on test."""
+    """Fit on the fit numbers, choose layers on validation, report them on test."""
     models = (load_solved_model(source_run), load_solved_model(target_run))
     heldout = np.load(data.DATA_DIR / "heldout.npy")
-    numbers = split_numbers()
-    alignments = fit_alignments(models, fit_openings(numbers["fit"], vary))
+    numbers, position = split_numbers(), SWAP_POSITION[vary]
+    variants = {"transfer": fit_alignments(models, fit_openings(numbers["fit"], vary))}
+    if position != FIT_POSITION:
+        variants["transfer_operator_means"] = with_operator_means(variants["transfer"], models)
     report: dict = {"source": source_run, "target": target_run, "vary": vary}
     for split in ("validation", "test"):
         pairs = keep_known(make_pairs(heldout, numbers[split], vary), models)
-        report[split] = {"pairs": len(pairs), "layers": swap_results(models, alignments, pairs)}
-    validation_rows = report["validation"]["layers"]
-    best = max(range(len(validation_rows)), key=lambda index: validation_rows[index]["transfer"])
-    report["test_at_chosen_layers"] = report["test"]["layers"][best]
+        layers = swap_results(models, variants, pairs, position)
+        report[split] = {"pairs": len(pairs), "layers": layers}
+    report["test_at_chosen_layers"] = {
+        name: report["test"]["layers"][best_row(report["validation"]["layers"], name)]
+        for name in variants
+    }
     return report
+
+
+def best_row(rows: list[dict], name: str) -> int:
+    """Index of the layer pair where the named variant scores highest."""
+    return max(range(len(rows)), key=lambda index: rows[index][name])
 
 
 def main() -> None:
