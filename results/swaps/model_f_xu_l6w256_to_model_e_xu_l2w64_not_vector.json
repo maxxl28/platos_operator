@@ -1,0 +1,358 @@
+{
+  "source": "model_f_xu_l6w256",
+  "target": "model_e_xu_l2w64",
+  "validation": {
+    "pairs": 688,
+    "layers": [
+      {
+        "source_layer": 0,
+        "target_layer": 0,
+        "transfer": 1.0,
+        "own_vector": 1.0,
+        "random_vector": 0.014534884132444859,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 0,
+        "target_layer": 1,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0058139534667134285,
+        "random_vector": 0.0058139534667134285,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 0,
+        "target_layer": 2,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0029069767333567142,
+        "random_vector": 0.0029069767333567142,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 1,
+        "target_layer": 0,
+        "transfer": 0.729651153087616,
+        "own_vector": 1.0,
+        "random_vector": 0.014534884132444859,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 1,
+        "target_layer": 1,
+        "transfer": 0.004360465332865715,
+        "own_vector": 0.0058139534667134285,
+        "random_vector": 0.0058139534667134285,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 1,
+        "target_layer": 2,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0029069767333567142,
+        "random_vector": 0.0029069767333567142,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 2,
+        "target_layer": 0,
+        "transfer": 0.5276162624359131,
+        "own_vector": 1.0,
+        "random_vector": 0.014534884132444859,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 2,
+        "target_layer": 1,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0058139534667134285,
+        "random_vector": 0.0058139534667134285,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 2,
+        "target_layer": 2,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0029069767333567142,
+        "random_vector": 0.0029069767333567142,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 3,
+        "target_layer": 0,
+        "transfer": 0.5726743936538696,
+        "own_vector": 1.0,
+        "random_vector": 0.014534884132444859,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 3,
+        "target_layer": 1,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0058139534667134285,
+        "random_vector": 0.0058139534667134285,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 3,
+        "target_layer": 2,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0029069767333567142,
+        "random_vector": 0.0029069767333567142,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 4,
+        "target_layer": 0,
+        "transfer": 0.617732584476471,
+        "own_vector": 1.0,
+        "random_vector": 0.014534884132444859,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 4,
+        "target_layer": 1,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0058139534667134285,
+        "random_vector": 0.0058139534667134285,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 4,
+        "target_layer": 2,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0029069767333567142,
+        "random_vector": 0.0029069767333567142,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 5,
+        "target_layer": 0,
+        "transfer": 0.6279069781303406,
+        "own_vector": 1.0,
+        "random_vector": 0.014534884132444859,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 5,
+        "target_layer": 1,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0058139534667134285,
+        "random_vector": 0.0058139534667134285,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 5,
+        "target_layer": 2,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0029069767333567142,
+        "random_vector": 0.0029069767333567142,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 6,
+        "target_layer": 0,
+        "transfer": 0.6220930218696594,
+        "own_vector": 1.0,
+        "random_vector": 0.014534884132444859,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 6,
+        "target_layer": 1,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0058139534667134285,
+        "random_vector": 0.0058139534667134285,
+        "no_change": 0.0029069767333567142
+      },
+      {
+        "source_layer": 6,
+        "target_layer": 2,
+        "transfer": 0.0029069767333567142,
+        "own_vector": 0.0029069767333567142,
+        "random_vector": 0.0029069767333567142,
+        "no_change": 0.0029069767333567142
+      }
+    ]
+  },
+  "test": {
+    "pairs": 746,
+    "layers": [
+      {
+        "source_layer": 0,
+        "target_layer": 0,
+        "transfer": 1.0,
+        "own_vector": 1.0,
+        "random_vector": 0.013404825702309608,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 0,
+        "target_layer": 1,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.002680965233594179,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 0,
+        "target_layer": 2,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.004021447617560625,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 1,
+        "target_layer": 0,
+        "transfer": 0.7828418016433716,
+        "own_vector": 1.0,
+        "random_vector": 0.013404825702309608,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 1,
+        "target_layer": 1,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.002680965233594179,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 1,
+        "target_layer": 2,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.004021447617560625,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 2,
+        "target_layer": 0,
+        "transfer": 0.6528149843215942,
+        "own_vector": 1.0,
+        "random_vector": 0.013404825702309608,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 2,
+        "target_layer": 1,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.002680965233594179,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 2,
+        "target_layer": 2,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.004021447617560625,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 3,
+        "target_layer": 0,
+        "transfer": 0.6689007878303528,
+        "own_vector": 1.0,
+        "random_vector": 0.013404825702309608,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 3,
+        "target_layer": 1,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.002680965233594179,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 3,
+        "target_layer": 2,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.004021447617560625,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 4,
+        "target_layer": 0,
+        "transfer": 0.7332439422607422,
+        "own_vector": 1.0,
+        "random_vector": 0.013404825702309608,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 4,
+        "target_layer": 1,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.002680965233594179,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 4,
+        "target_layer": 2,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.004021447617560625,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 5,
+        "target_layer": 0,
+        "transfer": 0.6957104802131653,
+        "own_vector": 1.0,
+        "random_vector": 0.013404825702309608,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 5,
+        "target_layer": 1,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.002680965233594179,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 5,
+        "target_layer": 2,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.004021447617560625,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 6,
+        "target_layer": 0,
+        "transfer": 0.6742627620697021,
+        "own_vector": 1.0,
+        "random_vector": 0.013404825702309608,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 6,
+        "target_layer": 1,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.002680965233594179,
+        "no_change": 0.004021447617560625
+      },
+      {
+        "source_layer": 6,
+        "target_layer": 2,
+        "transfer": 0.004021447617560625,
+        "own_vector": 0.004021447617560625,
+        "random_vector": 0.004021447617560625,
+        "no_change": 0.004021447617560625
+      }
+    ]
+  },
+  "test_at_chosen_layers": {
+    "source_layer": 0,
+    "target_layer": 0,
+    "transfer": 1.0,
+    "own_vector": 1.0,
+    "random_vector": 0.013404825702309608,
+    "no_change": 0.004021447617560625
+  }
+}
