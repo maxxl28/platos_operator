@@ -23,6 +23,10 @@ class Alignment:
         centred = states.to(self.rotation.dtype) - self.source_mean
         return (self.target_mean + self.scale * centred @ self.rotation).to(states.dtype)
 
+    def direction(self, vectors: Tensor) -> Tensor:
+        """Translate a difference between two states: rotate and scale, with no shift."""
+        return (self.scale * vectors.to(self.rotation.dtype) @ self.rotation).to(vectors.dtype)
+
 
 def fit_alignment(source: Tensor, target: Tensor) -> Alignment:
     """Best rotation and scale taking source rows to target rows.

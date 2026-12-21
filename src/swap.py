@@ -28,6 +28,7 @@ result is reported on a third.
 
 import argparse
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -133,6 +134,14 @@ def run_layout(run_name: str) -> str:
     return settings["train"].get("layout", data.DEFAULT_LAYOUT)
 
 
+def shared_layout(run_names: Sequence[str]) -> str:
+    """The token order all the given runs were trained on; raises if they differ."""
+    layouts = {run_layout(run_name) for run_name in run_names}
+    if len(layouts) != 1:
+        raise ValueError(f"runs were trained on different token orders: {sorted(layouts)}")
+    return layouts.pop()
+
+
 def fit_openings(numbers: np.ndarray, kind: SwapKind) -> Tensor:
     """Every opening up to the fit position over the given numbers, without the unseen token."""
     unary = np.arange(len(vocab.UNARY_OPS)) + vocab.UNARY_BASE
@@ -167,8 +176,8 @@ def prompts(rows: Tensor) -> Tensor:
 
 
 @torch.no_grad()
-def keep_known(pairs: Pairs, models: Models) -> Pairs:
-    """Keep the pairs where both models answer both prompts correctly on their own."""
+def keep_known(pairs: Pairs, models: Sequence[Transformer]) -> Pairs:
+    """Keep the pairs where every model answers both prompts correctly on its own."""
     known = torch.ones(len(pairs), dtype=torch.bool)
     for model in models:
         for rows in (pairs.source, pairs.base):
@@ -256,9 +265,7 @@ def swap_results(
 def run_swap(source_run: str, target_run: str, vary: str) -> dict:
     """Fit on the fit numbers, choose layers on validation, report them on test."""
     models = (load_solved_model(source_run), load_solved_model(target_run))
-    layout = run_layout(source_run)
-    if run_layout(target_run) != layout:
-        raise ValueError("the two runs were trained on different token orders")
+    layout = shared_layout((source_run, target_run))
     heldout = np.load(data.layout_dir(layout) / "heldout.npy")
     numbers, kind = split_numbers(), swap_kinds(layout)[vary]
     variants = {"transfer": fit_alignments(models, fit_openings(numbers["fit"], kind))}
